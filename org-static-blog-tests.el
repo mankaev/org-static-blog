@@ -3,7 +3,8 @@
 ;;; Commentary:
 ;; Unit and integration tests for `org-static-blog', verifying preview tag
 ;; rendering in <header> with <h1> titles, absence of duplicate <footer> tag
-;; lists, archive tags, Atom 1.0 feed generation, and tag page assembly.
+;; lists, archive tags, Atom 1.0 feed generation, tag page assembly,
+;; relative directory resolution, static asset copying, and empty post checks.
 
 ;;; Code:
 
@@ -13,15 +14,19 @@
 (defmacro org-static-blog-test--with-temp-blog (&rest body)
   "Set up an isolated temporary blog directory structure and evaluate BODY."
   (declare (indent 0))
-  `(let* ((root-dir (make-temp-file "org-static-blog-test-" t))
+  `(let* ((root-dir (file-name-as-directory
+                     (make-temp-file "org-static-blog-test-" t)))
+          (default-directory root-dir)
           (posts-dir (file-name-concat root-dir "posts"))
           (drafts-dir (file-name-concat root-dir "drafts"))
           (publish-dir (file-name-concat root-dir "public"))
+          (static-dir (file-name-concat root-dir "static"))
           (org-static-blog-publish-url "https://example.com")
           (org-static-blog-publish-title "Test Blog")
-          (org-static-blog-publish-directory publish-dir)
-          (org-static-blog-posts-directory posts-dir)
-          (org-static-blog-drafts-directory drafts-dir)
+          (org-static-blog-publish-directory "public")
+          (org-static-blog-posts-directory "posts")
+          (org-static-blog-drafts-directory "drafts")
+          (org-static-blog-static-directory "static")
           (org-static-blog-tags-file "tags.html")
           (org-static-blog-archive-file "archive.html")
           (org-static-blog-enable-tags t)
@@ -40,6 +45,7 @@
      (make-directory posts-dir t)
      (make-directory drafts-dir t)
      (make-directory publish-dir t)
+     (make-directory static-dir t)
      (unwind-protect
          (progn ,@body)
        (delete-directory root-dir t))))
@@ -47,6 +53,7 @@
 (defun org-static-blog-test--write-post (dir filename content)
   "Write CONTENT to FILENAME inside DIR and return full path."
   (let ((path (file-name-concat dir filename)))
+    (make-directory (file-name-directory path) t)
     (with-temp-file path
       (insert content))
     path))
@@ -73,7 +80,6 @@
                          "Second paragraph hidden in preview.\n"))))
       (org-static-blog-publish-file post)
       (let ((preview (org-static-blog-get-preview post)))
-        ;; Header contains headline, <h1> title link, and visible colon-delimited tags
         (should (string-match-p "<header>\n<div class=\"headline\">" preview))
         (should (string-match-p
                  (regexp-quote
@@ -86,13 +92,10 @@
                           (org-static-blog-test--url "tag-emacs.html")
                           (org-static-blog-test--url "tag-orgmode.html")))
                  preview))
-        ;; Excluded and no-comments tags are filtered out
         (should-not (string-match-p "tag-private\\.html" preview))
         (should-not (string-match-p "tag-nocomments\\.html" preview))
-        ;; No <footer> element exists in preview output
         (should-not (string-match-p "<footer>" preview))
         (should-not (string-match-p "</footer>" preview))
-        ;; Preview paragraph and ellipsis are present
         (should (string-match-p "<p>\n[ \t]*First paragraph for preview\\.\n[ \t]*</p>" preview))
         (should (string-match-p (regexp-quote "(...)") preview))))))
 
@@ -384,6 +387,54 @@
                  main-content))
         (should-not (string-match-p "tag-private\\.html" main-content))
         (should-not (string-match-p "<footer>" main-content))))))
+
+(ert-deftest org-static-blog-test-static-files-copied-only-when-newer ()
+  "Verify static files resolve relative to blog root and copy only when newer."
+  (org-static-blog-test--with-temp-blog
+    (org-static-blog-test--write-post
+     posts-dir "2026-10-01-static-test.org"
+     (concat "#+title: Static Test Post\n"
+             "#+date: <2026-10-01 10:00>\n\n"
+             "Body text.\n"))
+    (let ((src-css (org-static-blog-test--write-post
+                    static-dir "style.css" "body { color: black; }\n"))
+          (src-nested (org-static-blog-test--write-post
+                       (file-name-concat static-dir "img") "logo.svg" "<svg/>\n"))
+          (dest-css (file-name-concat publish-dir "static" "style.css"))
+          (dest-nested (file-name-concat publish-dir "static" "img" "logo.svg")))
+      (org-static-blog-publish t)
+      (should (file-exists-p dest-css))
+      (should (file-exists-p dest-nested))
+      (should (string-equal (org-static-blog-test--read-file dest-css)
+                            "body { color: black; }\n"))
+      ;; Make destination newer than source and verify older source does not overwrite
+      (with-temp-file dest-css
+        (insert "body { color: red; }\n"))
+      (set-file-times src-css (time-subtract (current-time) 120))
+      (set-file-times dest-css (time-add (current-time) 120))
+      (org-static-blog-publish t)
+      (should (string-equal (org-static-blog-test--read-file dest-css)
+                            "body { color: red; }\n"))
+      ;; Make source newer than destination and verify it updates
+      (with-temp-file src-css
+        (insert "body { color: blue; }\n"))
+      (set-file-times src-css (time-add (current-time) 240))
+      (org-static-blog-publish t)
+      (should (string-equal (org-static-blog-test--read-file dest-css)
+                            "body { color: blue; }\n")))))
+
+(ert-deftest org-static-blog-test-creates-missing-dirs-and-fails-when-posts-empty ()
+  "Verify `org-static-blog-publish' creates missing directories and errors if posts directory has no posts."
+  (org-static-blog-test--with-temp-blog
+    (delete-directory posts-dir t)
+    (delete-directory drafts-dir t)
+    (delete-directory static-dir t)
+    (delete-directory publish-dir t)
+    (should-error (org-static-blog-publish t) :type 'user-error)
+    (should (file-directory-p posts-dir))
+    (should (file-directory-p drafts-dir))
+    (should (file-directory-p static-dir))
+    (should (file-directory-p publish-dir))))
 
 (provide 'org-static-blog-tests)
 

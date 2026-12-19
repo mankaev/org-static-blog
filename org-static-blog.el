@@ -1,7 +1,7 @@
 ;;; org-static-blog.el --- Simple org-mode based static blog generator  -*- lexical-binding: t; -*-
 
 ;; Author:  Ilia Mankaev
-;; URL: https://github.com/mankaev/org-static-blog
+;; URL: https://github.com
 ;; Package-Version: 1.8.0
 ;; Package-Requires: ((emacs "31.1"))
 ;; Keywords: outlines, hypermedia, wp
@@ -53,20 +53,28 @@
   :type 'string
   :safe t)
 
-(defcustom org-static-blog-publish-directory "~/blog/"
-  "Directory where published HTML files are stored."
+(defcustom org-static-blog-publish-directory "public"
+  "Directory where published HTML files are stored.
+If relative, it is resolved relative to the blog root (`default-directory')."
   :type 'directory)
 
-(defcustom org-static-blog-posts-directory "~/blog/posts/"
+(defcustom org-static-blog-posts-directory "posts"
   "Directory where published Org files are stored.
+If relative, it is resolved relative to the blog root (`default-directory').
 When publishing, posts are rendered as HTML, and included in the
 index, archive, tags, and Atom feed."
   :type 'directory)
 
-(defcustom org-static-blog-drafts-directory "~/blog/drafts/"
+(defcustom org-static-blog-drafts-directory "drafts"
   "Directory where unpublished Org files are stored.
+If relative, it is resolved relative to the blog root (`default-directory').
 When publishing, drafts are rendered as HTML, but not included in
 the index, archive, tags, or Atom feed."
+  :type 'directory)
+
+(defcustom org-static-blog-static-directory "static"
+  "Directory containing static assets to copy into `static/' in the publish directory.
+If relative, it is resolved relative to the blog root (`default-directory')."
   :type 'directory)
 
 (defcustom org-static-blog-index-file "index.html"
@@ -375,6 +383,52 @@ post with the `#+image' property."
 (define-obsolete-function-alias 'concat-to-dir
   #'org-static-blog--concat-to-dir "1.8.0")
 
+(defun org-static-blog--root-directory ()
+  "Return the blog root directory as an expanded directory path."
+  (file-name-as-directory
+   (expand-file-name (or default-directory "~"))))
+
+(defun org-static-blog--resolve-publish-directory ()
+  "Return the expanded path for `org-static-blog-publish-directory'."
+  (file-name-as-directory
+   (expand-file-name org-static-blog-publish-directory
+                     (org-static-blog--root-directory))))
+
+(defun org-static-blog--resolve-posts-directory ()
+  "Return the expanded path for `org-static-blog-posts-directory'."
+  (file-name-as-directory
+   (expand-file-name org-static-blog-posts-directory
+                     (org-static-blog--root-directory))))
+
+(defun org-static-blog--resolve-drafts-directory ()
+  "Return the expanded path for `org-static-blog-drafts-directory'."
+  (file-name-as-directory
+   (expand-file-name org-static-blog-drafts-directory
+                     (org-static-blog--root-directory))))
+
+(defun org-static-blog--resolve-static-directory ()
+  "Return the expanded path for `org-static-blog-static-directory'.
+Relative paths are resolved relative to the blog root (`default-directory')."
+  (file-name-as-directory
+   (expand-file-name org-static-blog-static-directory
+                     (org-static-blog--root-directory))))
+
+(defun org-static-blog--copy-static-files ()
+  "Copy newer files from `org-static-blog-static-directory' into `static/' inside the publish directory."
+  (let* ((src-dir (org-static-blog--resolve-static-directory))
+         (dest-dir (file-name-as-directory
+                    (file-name-concat (org-static-blog--resolve-publish-directory)
+                                      "static"))))
+    (make-directory dest-dir t)
+    (when (file-directory-p src-dir)
+      (dolist (src-file (directory-files-recursively src-dir ".*"))
+        (let* ((rel-path (file-relative-name src-file src-dir))
+               (dest-file (file-name-concat dest-dir rel-path)))
+          (when (or (not (file-exists-p dest-file))
+                    (file-newer-than-file-p src-file dest-file))
+            (make-directory (file-name-directory dest-file) t)
+            (copy-file src-file dest-file t t)))))))
+
 (defun org-static-blog--escape-attr (str)
   "Escape double quotes and special XML/HTML characters in STR for attributes."
   (when str
@@ -455,24 +509,36 @@ Depends on `org-static-blog-langcode' and `org-static-blog-texts'."
 
 ;;;###autoload
 (defun org-static-blog-publish (&optional force-render)
-  "Render all blog posts, the index, archive, tags, and Atom feed.
+  "Render all blog posts, the index, archive, tags, Atom feed, and static files.
 Only blog posts that changed since the HTML was created are
 re-rendered.
 
 With a prefix argument FORCE-RENDER, all blog posts are re-rendered
 unconditionally."
   (interactive "P")
-  (dolist (file (append (org-static-blog-get-post-filenames)
-                        (org-static-blog-get-draft-filenames)))
-    (when (or force-render (org-static-blog-needs-publishing-p file))
-      (org-static-blog-publish-file file)))
-  ;; Don't spam too many deprecation warnings:
-  (let ((org-static-blog-enable-deprecation-warning nil))
-    (org-static-blog-assemble-index)
-    (org-static-blog-assemble-atom)
-    (org-static-blog-assemble-archive)
-    (when org-static-blog-enable-tags
-      (org-static-blog-assemble-tags))))
+  (let ((posts-dir (org-static-blog--resolve-posts-directory))
+        (drafts-dir (org-static-blog--resolve-drafts-directory))
+        (static-dir (org-static-blog--resolve-static-directory))
+        (publish-dir (org-static-blog--resolve-publish-directory)))
+    (make-directory posts-dir t)
+    (make-directory drafts-dir t)
+    (make-directory static-dir t)
+    (make-directory publish-dir t)
+    (let ((post-files (org-static-blog-get-post-filenames)))
+      (unless post-files
+        (user-error "No posts found in %s; aborting publish" posts-dir))
+      (dolist (file (append post-files
+                            (org-static-blog-get-draft-filenames)))
+        (when (or force-render (org-static-blog-needs-publishing-p file))
+          (org-static-blog-publish-file file)))
+      (org-static-blog--copy-static-files)
+      ;; Don't spam too many deprecation warnings:
+      (let ((org-static-blog-enable-deprecation-warning nil))
+        (org-static-blog-assemble-index)
+        (org-static-blog-assemble-atom)
+        (org-static-blog-assemble-archive)
+        (when org-static-blog-enable-tags
+          (org-static-blog-assemble-tags))))))
 
 (defun org-static-blog-needs-publishing-p (post-filename)
   "Check whether POST-FILENAME was changed since last render."
@@ -484,18 +550,20 @@ unconditionally."
 (defun org-static-blog-matching-publish-filename (post-filename)
   "Generate HTML file name for POST-FILENAME."
   (file-name-concat
-   org-static-blog-publish-directory
+   (org-static-blog--resolve-publish-directory)
    (org-static-blog-get-post-public-path post-filename)))
 
 (defun org-static-blog-get-post-filenames ()
   "Return a list of all posts."
-  (directory-files-recursively
-   org-static-blog-posts-directory ".*\\.org$"))
+  (let ((posts-dir (org-static-blog--resolve-posts-directory)))
+    (when (file-directory-p posts-dir)
+      (directory-files-recursively posts-dir ".*\\.org$"))))
 
 (defun org-static-blog-get-draft-filenames ()
   "Return a list of all drafts."
-  (directory-files-recursively
-   org-static-blog-drafts-directory ".*\\.org$"))
+  (let ((drafts-dir (org-static-blog--resolve-drafts-directory)))
+    (when (file-directory-p drafts-dir)
+      (directory-files-recursively drafts-dir ".*\\.org$"))))
 
 (defun org-static-blog-file-buffer (file)
   "Return the buffer open with a full filepath FILE, or nil."
@@ -705,10 +773,10 @@ Page <header> and <footer> are excluded."
 (defun org-static-blog-get-post-public-path (post-filename)
   "Return post filepath in public directory for POST-FILENAME."
   (let* ((true-post-filename (file-truename post-filename))
-         (true-posts-directory (file-truename org-static-blog-posts-directory))
+         (true-posts-directory (file-truename (org-static-blog--resolve-posts-directory)))
          (root-dir (if (string-prefix-p true-posts-directory true-post-filename)
                        true-posts-directory
-                     (file-truename org-static-blog-drafts-directory))))
+                     (file-truename (org-static-blog--resolve-drafts-directory)))))
     (file-name-with-extension
      (file-relative-name true-post-filename root-dir)
      "html")))
@@ -716,7 +784,8 @@ Page <header> and <footer> are excluded."
 (defun org-static-blog-get-relative-path (post-filename)
   "Return filepath of POST-FILENAME as HTML relative to posts directory."
   (file-name-with-extension
-   (file-relative-name post-filename org-static-blog-posts-directory)
+   (file-relative-name (expand-file-name post-filename)
+                       (org-static-blog--resolve-posts-directory))
    "html"))
 
 ;;;###autoload
@@ -817,7 +886,8 @@ posts as full text posts."
   (let ((post-filenames (org-static-blog--sort-posts-by-date
                          (org-static-blog-get-post-filenames) t)))
     (org-static-blog-assemble-multipost-page
-     (file-name-concat org-static-blog-publish-directory org-static-blog-index-file)
+     (file-name-concat (org-static-blog--resolve-publish-directory)
+                       org-static-blog-index-file)
      (last post-filenames org-static-blog-index-length)
      org-static-blog-index-front-matter)))
 
@@ -933,7 +1003,7 @@ If META is non-nil, reuse the pre-parsed metadata plist."
 (defun org-static-blog--atom-filename (&optional tag)
   "Return full path to the Atom file for the given TAG."
   (file-name-concat
-   org-static-blog-publish-directory
+   (org-static-blog--resolve-publish-directory)
    (concat tag (when tag "-") "atom.xml")))
 
 (defun org-static-blog--format-atom-date (time)
@@ -970,13 +1040,13 @@ If META is non-nil, reuse the pre-parsed metadata plist."
     (org-static-blog-with-find-file
         (org-static-blog--atom-filename tag)
         (concat "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                "<feed xmlns=\"http://www.w3.org/2005/Atom\">\n"
+                "<feed xmlns=\"http://w3.org\">\n"
                 "  <title><![CDATA[" title "]]></title>\n"
                 "  <id>" (org-static-blog--escape-attr feed-url) "</id>\n"
                 "  <author>\n"
                 "    <name><![CDATA[" author-name "]]></name>\n"
                 "  </author>\n"
-                "  <link rel=\"license\" type=\"text/html\" href=\"https://creativecommons.org/licenses/by/4.0/\"/>\n"
+                "  <link rel=\"license\" type=\"text/html\" href=\"https://creativecommons.org\"/>\n"
                 "  <rights type=\"text\">This work is licensed under a Creative Commons Attribution 4.0 International License.</rights>\n"
                 (when logo-url
                   (format "  <logo>%s</logo>\n"
@@ -1060,7 +1130,7 @@ If META is non-nil, reuse the pre-parsed metadata plist."
 (defun org-static-blog-assemble-archive ()
   "Re-render the blog archive page."
   (let ((archive-filename (file-name-concat
-                           org-static-blog-publish-directory
+                           (org-static-blog--resolve-publish-directory)
                            org-static-blog-archive-file))
         (post-filenames (org-static-blog--sort-posts-by-date
                          (org-static-blog-get-post-filenames) nil)))
@@ -1097,7 +1167,7 @@ If META is non-nil, reuse the pre-parsed metadata plist."
   (dolist (tag (org-static-blog-get-tag-tree))
     (org-static-blog-assemble-multipost-page
      (file-name-concat
-      org-static-blog-publish-directory
+      (org-static-blog--resolve-publish-directory)
       (concat "tag-" (downcase (car tag)) ".html"))
      (cdr tag)
      (format "<h1 class=\"title\">%s \"%s\":</h1>"
@@ -1115,7 +1185,7 @@ If META is non-nil, reuse the pre-parsed metadata plist."
 (defun org-static-blog-assemble-tags-archive ()
   "Assemble the blog tag archive page."
   (let ((tags-archive-filename (file-name-concat
-                                org-static-blog-publish-directory
+                                (org-static-blog--resolve-publish-directory)
                                 org-static-blog-tags-file))
         (tag-tree (sort (org-static-blog-get-tag-tree)
                         (lambda (x y) (string-greaterp (car y) (car x))))))
@@ -1161,11 +1231,13 @@ If ASCENDING is non-nil, move forward chronologically; otherwise move backward."
   "Create a new blog post (or draft if DRAFT is non-nil).
 Prompts for a title and proposes a file name."
   (interactive)
-  (let ((title (read-string (org-static-blog-gettext 'title))))
+  (let* ((title (read-string (org-static-blog-gettext 'title)))
+         (target-dir (if draft
+                         (org-static-blog--resolve-drafts-directory)
+                       (org-static-blog--resolve-posts-directory))))
+    (make-directory target-dir t)
     (find-file (file-name-concat
-                (if draft
-                    org-static-blog-drafts-directory
-                  org-static-blog-posts-directory)
+                target-dir
                 (read-string (org-static-blog-gettext 'filename)
                              (concat (format-time-string "%Y-%m-%d-" (current-time))
                                      (replace-regexp-in-string
