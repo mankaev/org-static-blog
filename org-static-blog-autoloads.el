@@ -12,39 +12,40 @@
 ;;; Generated autoloads from org-static-blog.el
 
 (autoload 'org-static-blog-publish "org-static-blog"
-"Render all blog posts, the index, archive, tags, and RSS feed.
+"Render all blog posts, the index, archive, tags, and Atom feed.
 Only blog posts that changed since the HTML was created are
 re-rendered.
 
-With a prefix argument, all blog posts are re-rendered
+With a prefix argument FORCE-RENDER, all blog posts are re-rendered
 unconditionally.
 
 (fn &optional FORCE-RENDER)" t)
 (autoload 'org-static-blog-publish-file "org-static-blog"
 "Publish a single POST-FILENAME.
-The index, archive, tags, and RSS feed are not updated.
+The index, archive, tags, and Atom feed are not updated.
 
 (fn POST-FILENAME)" t)
 (autoload 'org-static-blog-create-new-post "org-static-blog"
-"Creates a new blog post.
-Prompts for a title and proposes a file name. The file name is
-only a suggestion; You can choose any other file name if you so
-choose.
+"Create a new blog post (or draft if DRAFT is non-nil).
+Prompts for a title and proposes a file name.
 
 (fn &optional DRAFT)" t)
 (autoload 'org-static-blog-create-new-draft "org-static-blog"
-"Creates a new blog draft.
-Prompts for a title and proposes a file name. The file name is
-only a suggestion; You can choose any other file name if you so
-choose." t)
+"Create a new blog draft." t)
 (autoload 'org-static-blog-mode "org-static-blog"
-"Blogging with org-mode and emacs.
+"Blogging with `org-mode' and Emacs.
 
-In addition to any hooks its parent mode `org-mode' might have run, this mode runs the hook
-`org-static-blog-mode-hook', as the final or penultimate step during initialization.
+In addition to any hooks its parent mode might have run, this mode runs the hook `org-static-blog-mode-hook',
+as the final or penultimate step during initialization.
 
 \\{org-static-blog-mode-map}" t)
-(register-definition-prefixes "org-static-blog" '("concat-to-dir" "org-static-blog-"))
+(register-definition-prefixes "org-static-blog" '("org-static-blog-"))
+
+
+
+;;; Generated autoloads from org-static-blog-tests.el
+
+(register-definition-prefixes "org-static-blog-tests" '("org-static-blog-test--"))
 
 ;;; End of scraped data
 
