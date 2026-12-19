@@ -1,120 +1,131 @@
-;;; org-static-blog.el --- a simple org-mode based static blog generator  -*- lexical-binding: t; -*-
+;;; org-static-blog.el --- Simple org-mode based static blog generator  -*- lexical-binding: t; -*-
 
-;; Author: Bastian Bechtold
-;; Contrib: Shmavon Gazanchyan, Rafał -rsm- Marek, neeasade,
-;; Michael Cardell Widerkrantz, Matthew Bauer, Winny, Yauhen Makei,
-;; luhuaei, zngguvnf, Qiantan Hong, Jonas Bernoulli, Théo Jacquin,
-;; K. Scarlet, zsxh, Gal Buki
-;; URL: https://github.com/bastibe/org-static-blog
-;; Version: 1.7.0
-;; Package-Requires: ((emacs "24.3"))
+;; Author:  Ilia Mankaev
+;; URL: https://github.com/mankaev/org-static-blog
+;; Package-Version: 1.8.0
+;; Package-Requires: ((emacs "31.1"))
+;; Keywords: outlines, hypermedia, wp
 
 ;;; Commentary:
 
-;; Static blog generators are a dime a dozen. This is one more, which
-;; focuses on being simple. All files are simple org-mode files in a
-;; directory. The only requirement is that every org file must have a
+;; Static blog generators are a dime a dozen.  This is one more, which
+;; focuses on being simple.  All files are simple `org-mode' files in a
+;; directory.  The only requirement is that every Org file must have a
 ;; #+TITLE and a #+DATE, and optionally, #+FILETAGS.
 
-;; This file is also available from marmalade and melpa-stable.
+;; Set up your blog by customizing `org-static-blog' parameters, then
+;; call `M-x org-static-blog-publish' to render the whole blog or
+;; `M-x org-static-blog-publish-file' to render only a single file.
 
-;; Set up your blog by customizing org-static-blog's parameters, then
-;; call M-x org-static-blog-publish to render the whole blog or
-;; M-x org-static-blog-publish-file filename.org to render only only
-;; the file filename.org.
-
-;; Above all, I tried to make org-static-blog as simple as possible.
+;; Above all, I tried to make `org-static-blog' as simple as possible.
 ;; There are no magic tricks, and all of the source code is meant to
 ;; be easy to read, understand and modify.
 
 ;; If you have questions, if you find bugs, or if you would like to
-;; contribute something to org-static-blog, please open an issue or
-;; pull request on Github.
+;; contribute something to `org-static-blog', please open an issue or
+;; pull request on GitHub.
 
 ;; Finally, I would like to remind you that I am developing this
-;; project for free, and in my spare time. While I try to be as
-;; accomodating as possible, I can not guarantee a timely response to
-;; issues. Publishing Open Source Software on Github does not imply an
-;; obligation to *fix your problem right now*. Please be civil.
+;; project for free, and in my spare time.  While I try to be as
+;; accommodating as possible, I cannot guarantee a timely response to
+;; issues.  Publishing Open Source Software on GitHub does not imply an
+;; obligation to *fix your problem right now*.  Please be civil.
 
 ;;; Code:
 
-(require 'cl-extra)
+(require 'autoinsert)
 (require 'org)
 (require 'ox-html)
+(require 'mailcap)
 
 (defgroup org-static-blog nil
-  "Settings for a static blog generator using org-mode"
-  :version "1.6.0"
+  "Settings for a static blog generator using `org-mode'."
+  :version "1.8.0"
   :group 'applications)
 
-(defcustom org-static-blog-publish-url "https://example.com/"
+(defcustom org-static-blog-publish-url "https://example.com"
   "URL of the blog."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-publish-title "Example.com"
   "Title of the blog."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-publish-directory "~/blog/"
   "Directory where published HTML files are stored."
-  :type '(directory))
+  :type 'directory)
 
 (defcustom org-static-blog-posts-directory "~/blog/posts/"
-  "Directory where published ORG files are stored.
+  "Directory where published Org files are stored.
 When publishing, posts are rendered as HTML, and included in the
-index, archive, tags, and RSS feed."
-  :type '(directory))
+index, archive, tags, and Atom feed."
+  :type 'directory)
 
 (defcustom org-static-blog-drafts-directory "~/blog/drafts/"
-  "Directory where unpublished ORG files are stored.
-When publishing, draft are rendered as HTML, but not included in
-the index, archive, tags, or RSS feed."
-  :type '(directory))
+  "Directory where unpublished Org files are stored.
+When publishing, drafts are rendered as HTML, but not included in
+the index, archive, tags, or Atom feed."
+  :type 'directory)
 
 (defcustom org-static-blog-index-file "index.html"
   "File name of the blog landing page.
 The index page contains the most recent
-`org-static-blog-index-length` full-text posts."
-  :type '(string)
+`org-static-blog-index-length' full-text posts."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-index-length 5
   "Number of articles to include on index page."
-  :type '(integer)
+  :type 'integer
   :safe t)
 
 (defcustom org-static-blog-archive-file "archive.html"
   "File name of the list of all blog posts.
 The archive page lists all posts as headlines."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-tags-file "tags.html"
   "File name of the list of all blog posts by tag.
 The tags page lists all posts as headlines."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-enable-tags nil
   "Show tags below posts, and generate tag pages."
   :group 'org-static-blog
-  :type '(boolean)
+  :type 'boolean
   :safe t)
 
 (defcustom org-static-blog-enable-deprecation-warning t
   "Show deprecation warnings."
-  :type '(boolean))
+  :type 'boolean)
 
-(defcustom org-static-blog-rss-file "rss.xml"
-  "File name of the RSS feed."
-  :type '(string)
+(defcustom org-static-blog-atom-author nil
+  "Author name for the Atom 1.0 feed <author><name> element.
+Defaults to `org-static-blog-publish-title' when nil or empty so
+that generated feeds pass strict Atom 1.0 validation."
+  :type '(choice (const :tag "Use blog title" nil)
+                 (string :tag "Author name"))
   :safe t)
 
-(defcustom org-static-blog-rss-excluded-tag nil
-  "Posts with this tag won't be included in the RSS feeds."
+(defcustom org-static-blog-atom-logo nil
+  "Relative URL of the Atom feed <logo> image (2:1 aspect ratio recommended).
+Falls back to `org-static-blog-image' when nil or empty."
+  :type '(choice (const :tag "Fallback to `org-static-blog-image'" nil)
+                 (string :tag "Relative image URL"))
+  :safe t)
+
+(defcustom org-static-blog-atom-icon nil
+  "Relative URL of the Atom feed <icon> image (1:1 square aspect ratio recommended)."
+  :type '(choice (const :tag "None" nil)
+                 (string :tag "Relative image URL"))
+  :safe t)
+
+(defcustom org-static-blog-atom-excluded-tag nil
+  "Posts with this tag won't be included in the Atom feeds."
   :type '(choice (const :tag "None" nil)
                  (string :tag "Tag name"))
   :safe t)
@@ -125,112 +136,67 @@ The tags page lists all posts as headlines."
                  (string :tag "Tag name"))
   :safe t)
 
-(defcustom org-static-blog-rss-extra ""
-  "Extra information for the RSS feed header.
-This information is placed right before the sequence of posts.
-You can add an icon for the feed, or advertise that you built
-your blog with emacs, org-mode and org-static-blog.
-"
-  :type '(string)
+(defcustom org-static-blog-atom-extra ""
+  "Extra XML information for the Atom feed header.
+This information is placed right before the sequence of entries.
+You can add custom metadata for the feed, or advertise that you built
+your blog with Emacs, `org-mode' and `org-static-blog'."
+  :type 'string
   :safe t)
 
-(defcustom org-static-blog-rss-max-entries nil
-  "Maximum number of entries in the RSS feed.
+(defcustom org-static-blog-atom-max-entries nil
+  "Maximum number of entries in the Atom feed.
 If nil (the default), all existing posts are included."
   :type '(choice (const nil) integer)
   :safe t)
 
-(defcustom org-static-blog-enable-tag-rss nil
-  "Whether to generate per tag RSS feeds.
+(defcustom org-static-blog-enable-tag-atom nil
+  "Whether to generate per-tag Atom feeds.
 
-When this flag is set, an RSS file with name given by prefixing
-`org-static-blog-rss-file' with '<tag>-' is created for each
-existing tag.  The options `org-static-blog-rss-extra',
-`org-static-blog-rss-max-entries' and
-`org-static-blog-rss-excluded-tag' are also used to construct
-per-tag RSS feeds."
-  :type '(boolean))
-
-(defcustom org-static-blog-enable-social nil
-  "Whether to generate an Org Social file.
-When enabled, a `social.org' file is generated following the Org
-Social protocol (see URL `https://github.com/tanrax/org-social').
-Each blog post becomes a social post with a preview and a link to
-the full article."
-  :group 'org-static-blog
-  :type '(boolean)
-  :safe t)
-
-(defcustom org-static-blog-social-file "social.org"
-  "File name of the generated Org Social feed."
-  :group 'org-static-blog
-  :type '(string)
-  :safe t)
-
-(defcustom org-static-blog-social-nick ""
-  "Nick for the Org Social feed.
-Must not contain spaces."
-  :group 'org-static-blog
-  :type '(string)
-  :safe t)
-
-(defcustom org-static-blog-social-description ""
-  "Description for the Org Social feed."
-  :group 'org-static-blog
-  :type '(string)
-  :safe t)
-
-(defcustom org-static-blog-social-avatar ""
-  "Avatar URL for the Org Social feed (JPG or PNG, 128x128+)."
-  :group 'org-static-blog
-  :type '(string)
-  :safe t)
-
-(defcustom org-static-blog-social-max-entries nil
-  "Maximum number of entries in the Org Social feed.
-If nil (the default), all existing posts are included."
-  :group 'org-static-blog
-  :type '(choice (const nil) integer)
-  :safe t)
+When this flag is set, an Atom file with name `<tag>-atom.xml' is
+created for each existing tag.  The options `org-static-blog-atom-extra',
+`org-static-blog-atom-max-entries' and `org-static-blog-atom-excluded-tag'
+are also used to construct per-tag Atom feeds."
+  :type 'boolean)
 
 (defcustom org-static-blog-page-header ""
   "HTML to put in the <head> of each page."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-page-preamble ""
-  "HTML to put before the content of each page."
-  :type '(string)
+  "HTML to put in the <header> of each page."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-page-postamble ""
-  "HTML to put after the content of each page."
-  :type '(string)
+  "HTML to put in the <footer> of each page."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-index-front-matter ""
   "HTML to put at the beginning of the index page."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-post-preamble-text ""
-  "HTML to put before every post"
-  :type '(string)
+  "HTML to put before every post."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-post-postamble-text ""
-  "HTML to put before every post"
-  :type '(string)
+  "HTML to put after every post."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-post-comments ""
   "HTML code for comments to put after each blog post."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-langcode "en"
   "Language code for the blog content."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-use-preview nil
@@ -239,13 +205,13 @@ If nil (the default), all existing posts are included."
 See also `org-static-blog-preview-start',
 `org-static-blog-preview-end', `org-static-blog-preview-ellipsis'
 and `org-static-blog-preview-link-p'."
-  :type '(boolean)
+  :type 'boolean
   :safe t)
 
 (defcustom org-static-blog-preview-start nil
   "Marker indicating the beginning of a post's preview.
 
-When set to nil, we look for the first occurence of <p> in the
+When set to nil, look for the first occurrence of <p> in the
 generated HTML.  See also `org-static-blog-preview-end'."
   :type '(choice (const :tag "First paragraph" nil) (string))
   :safe t)
@@ -253,7 +219,7 @@ generated HTML.  See also `org-static-blog-preview-end'."
 (defcustom org-static-blog-preview-end nil
   "Marker indicating the end of a post's preview.
 
-When set to nil, we look for the first occurence of </p> after
+When set to nil, look for the first occurrence of </p> after
 `org-static-blog-preview-start' (or the first <p> if that is nil)
 in the generated HTML."
   :type '(choice (const :tag "First paragraph" nil) (string))
@@ -261,7 +227,7 @@ in the generated HTML."
 
 (defcustom org-static-blog-preview-convert-titles t
   "When preview is enabled, convert <h1> to <h2> for the previews."
-  :type '(boolean)
+  :type 'boolean
   :safe t)
 
 (defcustom org-static-blog-preview-ellipsis "(...)"
@@ -270,44 +236,45 @@ in the generated HTML."
 The contents shown in the preview is determined by the values of
 the variables `org-static-blog-preview-start' and
 `org-static-blog-preview-end'."
-  :type '(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-no-post-tag "nonpost"
-  "Do not pushlish the subtree with this tag or property."
-  :type '(string)
+  "Do not publish the subtree with this tag or property."
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-preview-link-p nil
   "Whether to make the preview ellipsis a link to the article's page."
-  :type '(boolean)
+  :type 'boolean
   :safe t)
 
 (defcustom org-static-blog-preview-date-first-p nil
-  "If t, print post dates before title in the preview view."
-  :type '(boolean)
+  "If non-nil, print post dates before title in the preview view."
+  :type 'boolean
   :safe t)
 
-(defcustom org-static-blog-suggested-filename-cleaning-regexp "\s"
+(defcustom org-static-blog-suggested-filename-cleaning-regexp "\\s-"
   "Regexp used to clean the suggested filename."
-  :type'(string)
+  :type 'string
   :safe t)
 
 (defcustom org-static-blog-enable-og-tags nil
-  "Whether to generate Open Graph Protocol meta tags"
+  "Whether to generate Open Graph Protocol meta tags."
   :group 'org-static-blog
-  :type '(boolean)
+  :type 'boolean
   :safe t)
 
 (defcustom org-static-blog-image ""
-  "Default image relative url to be used as Open Graph image for posts.
+  "Default image relative URL to be used as Open Graph image and Atom feed logo.
 
-Only if og tags are enabled. It can be overridden with the
-`#+image` property in specfic posts."
-  :type '(string)
+Used for Open Graph tags when enabled, and as a fallback for
+`org-static-blog-atom-logo' in Atom feeds.  It can be overridden per
+post with the `#+image' property."
+  :type 'string
   :safe t)
 
-;; localization support
+;; Localization support
 (defconst org-static-blog-texts
   '((other-posts
      ("en" . "Other posts")
@@ -398,90 +365,114 @@ Only if og tags are enabled. It can be overridden with the
      ("es" . "Nombre del archivo: ")
      ("fr" . "Nom du fichier :")
      ("zh" . "文件名：")
-     ("ja" . "ファイル名: "))))
+     ("ja" . "ファイル名: ")))
+  "Localized UI strings keyed by identifier and language code.")
 
-(defun concat-to-dir (dir filename)
-  "Concat filename to another path interpreted as a directory."
-  (concat (file-name-as-directory dir) filename))
+(defsubst org-static-blog--concat-to-dir (dir filename)
+  "Concatenate FILENAME to DIR interpreted as a directory."
+  (file-name-concat dir filename))
 
-(defun org-static-blog-template (tTitle tContent &optional tDescription tImage tUrl)
-  "Create the template that is used to generate the static pages."
-  (concat
-   "<!DOCTYPE html>\n"
-   "<html lang=\"" org-static-blog-langcode "\">\n"
-   "<head>\n"
-   "<meta charset=\"UTF-8\">\n"
-   (when tDescription
-     (format "<meta name=\"description\" content=\"%s\">\n" tDescription))
-   "<link rel=\"alternate\"\n"
-   "      type=\"application/rss+xml\"\n"
-   "      href=\"" (org-static-blog-get-absolute-url org-static-blog-rss-file) "\"\n"
-   "      title=\"RSS feed for " org-static-blog-publish-url "\">\n"
-   "<title>" tTitle "</title>\n"
+(define-obsolete-function-alias 'concat-to-dir
+  #'org-static-blog--concat-to-dir "1.8.0")
 
-   (when org-static-blog-enable-og-tags
-     (concat
-      "<meta property=\"og:title\" content=\"" tTitle "\">\n"
-      "<meta property=\"og:type\" content=\"article\" />\n"
-      (when tDescription
-	(format "<meta property=\"og:description\" content=\"%s\">\n" tDescription))
-      (when tUrl
-	(format "<meta property=\"og:url\" content=\"%s\">\n" tUrl))
-      (if tImage
-	  (format "<meta property=\"og:image\" content=\"%s\">\n"
-		  (org-static-blog-get-absolute-url tImage))
-	(when (> (length org-static-blog-image) 0)
-	  (format "<meta property=\"og:image\" content=\"%s\">\n"
-		  (org-static-blog-get-absolute-url org-static-blog-image))))))
-   org-static-blog-page-header
-   "</head>\n"
-   "<body>\n"
-   "<div id=\"preamble\" class=\"status\">"
-   org-static-blog-page-preamble
-   "</div>\n"
-   "<div id=\"content\">\n"
-   tContent
-   "</div>\n"
-   "<div id=\"postamble\" class=\"status\">"
-   org-static-blog-page-postamble
-   "</div>\n"
-   "</body>\n"
-   "</html>\n"))
+(defun org-static-blog--escape-attr (str)
+  "Escape double quotes and special XML/HTML characters in STR for attributes."
+  (when str
+    (xml-escape-string str)))
+
+(defun org-static-blog--image-mime-type (url-or-path)
+  "Infer the MIME type string for an image URL-OR-PATH from its file extension."
+  (when (and url-or-path (not (string-empty-p url-or-path)))
+    (let* ((clean-path (car (split-string url-or-path "[?#]")))
+           (ext (file-name-extension clean-path)))
+      (when ext
+        (pcase (downcase ext)
+          ((or "jpg" "jpeg") "image/jpeg")
+          ("png" "image/png")
+          ("gif" "image/gif")
+          ("webp" "image/webp")
+          ("avif" "image/avif")
+          ("svg" "image/svg+xml")
+          ("ico" "image/x-icon")
+          (_ (mailcap-extension-to-mime ext)))))))
+
+(defun org-static-blog-template (title content &optional description image url)
+  "Create the HTML page template with TITLE and CONTENT.
+Optional arguments DESCRIPTION, IMAGE, and URL populate meta and
+Open Graph tags when enabled."
+  (let ((safe-title (org-static-blog--escape-attr title))
+        (safe-desc (org-static-blog--escape-attr description))
+        (safe-url (org-static-blog--escape-attr url))
+        (safe-pub-title (org-static-blog--escape-attr org-static-blog-publish-title))
+        (atom-url (org-static-blog--escape-attr
+                   (org-static-blog-get-absolute-url "atom.xml")))
+        (og-img (or (and image (org-static-blog-get-absolute-url image))
+                    (and (not (string-empty-p org-static-blog-image))
+                         (org-static-blog-get-absolute-url org-static-blog-image)))))
+    (concat
+     "<!DOCTYPE html>\n"
+     "<html lang=\"" (org-static-blog--escape-attr org-static-blog-langcode) "\">\n"
+     "<head>\n"
+     "<meta charset=\"UTF-8\">\n"
+     (when safe-desc
+       (format "<meta name=\"description\" content=\"%s\">\n" safe-desc))
+     (format "<link rel=\"alternate\"\n      type=\"application/atom+xml\"\n      href=\"%s\"\n      title=\"%s\">\n"
+             atom-url safe-pub-title)
+     "<title>" title "</title>\n"
+     (when org-static-blog-enable-og-tags
+       (concat
+        (format "<meta property=\"og:title\" content=\"%s\">\n" safe-title)
+        "<meta property=\"og:type\" content=\"article\">\n"
+        (when safe-desc
+          (format "<meta property=\"og:description\" content=\"%s\">\n" safe-desc))
+        (when safe-url
+          (format "<meta property=\"og:url\" content=\"%s\">\n" safe-url))
+        (when og-img
+          (format "<meta property=\"og:image\" content=\"%s\">\n"
+                  (org-static-blog--escape-attr og-img)))))
+     org-static-blog-page-header
+     "</head>\n"
+     "<body>\n"
+     "<header>\n"
+     org-static-blog-page-preamble
+     "</header>\n"
+     "<main>\n"
+     content
+     "</main>\n"
+     "<footer>\n"
+     org-static-blog-page-postamble
+     "</footer>\n"
+     "</body>\n"
+     "</html>\n")))
 
 (defun org-static-blog-gettext (text-id)
-  "Return localized text.
-Depends on org-static-blog-langcode and org-static-blog-texts."
-  (let* ((text-node (assoc text-id org-static-blog-texts))
-	 (text-lang-node (if text-node
-			     (assoc org-static-blog-langcode text-node)
-			   nil)))
-    (if text-lang-node
-	(cdr text-lang-node)
-      (concat "[" (symbol-name text-id) ":" org-static-blog-langcode "]"))))
-
+  "Return localized text for TEXT-ID.
+Depends on `org-static-blog-langcode' and `org-static-blog-texts'."
+  (if-let* ((text-node (alist-get text-id org-static-blog-texts))
+            (text-lang-node (assoc org-static-blog-langcode text-node)))
+      (cdr text-lang-node)
+    (format "[%s:%s]" (symbol-name text-id) org-static-blog-langcode)))
 
 ;;;###autoload
 (defun org-static-blog-publish (&optional force-render)
-  "Render all blog posts, the index, archive, tags, and RSS feed.
+  "Render all blog posts, the index, archive, tags, and Atom feed.
 Only blog posts that changed since the HTML was created are
 re-rendered.
 
-With a prefix argument, all blog posts are re-rendered
+With a prefix argument FORCE-RENDER, all blog posts are re-rendered
 unconditionally."
   (interactive "P")
   (dolist (file (append (org-static-blog-get-post-filenames)
                         (org-static-blog-get-draft-filenames)))
     (when (or force-render (org-static-blog-needs-publishing-p file))
       (org-static-blog-publish-file file)))
-  ;; don't spam too many deprecation warnings:
+  ;; Don't spam too many deprecation warnings:
   (let ((org-static-blog-enable-deprecation-warning nil))
     (org-static-blog-assemble-index)
-    (org-static-blog-assemble-rss)
+    (org-static-blog-assemble-atom)
     (org-static-blog-assemble-archive)
-    (if org-static-blog-enable-tags
-        (org-static-blog-assemble-tags))
-    (if org-static-blog-enable-social
-        (org-static-blog-assemble-social))))
+    (when org-static-blog-enable-tags
+      (org-static-blog-assemble-tags))))
 
 (defun org-static-blog-needs-publishing-p (post-filename)
   "Check whether POST-FILENAME was changed since last render."
@@ -492,44 +483,40 @@ unconditionally."
 
 (defun org-static-blog-matching-publish-filename (post-filename)
   "Generate HTML file name for POST-FILENAME."
-  (concat-to-dir org-static-blog-publish-directory
-		 (org-static-blog-get-post-public-path post-filename)))
+  (file-name-concat
+   org-static-blog-publish-directory
+   (org-static-blog-get-post-public-path post-filename)))
 
 (defun org-static-blog-get-post-filenames ()
-  "Returns a list of all posts."
+  "Return a list of all posts."
   (directory-files-recursively
    org-static-blog-posts-directory ".*\\.org$"))
 
 (defun org-static-blog-get-draft-filenames ()
-  "Returns a list of all drafts."
+  "Return a list of all drafts."
   (directory-files-recursively
    org-static-blog-drafts-directory ".*\\.org$"))
 
 (defun org-static-blog-file-buffer (file)
-  "Return the buffer open with a full filepath, or nil."
-  (require 'seq)
+  "Return the buffer open with a full filepath FILE, or nil."
   (make-directory (file-name-directory file) t)
-  (car (seq-filter
-         (lambda (buf)
-           (string= (with-current-buffer buf buffer-file-name) file))
-         (buffer-list))))
+  (find-buffer-visiting file))
 
-;; This macro is needed for many of the following functions.
 (defmacro org-static-blog-with-find-file (file contents &rest body)
-  "Executes BODY in FILE. Use this to insert text into FILE.
-The buffer is disposed after the macro exits (unless it already
-existed before)."
+  "Execute BODY in FILE after inserting CONTENTS.
+The buffer is disposed after the macro exits unless it already existed."
+  (declare (indent 2))
   `(save-excursion
      (let ((current-buffer (current-buffer))
            (buffer-exists (org-static-blog-file-buffer ,file))
-           (result nil)
            (auto-insert nil)
-	   (contents ,contents))
+           (content-str ,contents)
+           result)
        (if buffer-exists
            (switch-to-buffer buffer-exists)
          (find-file ,file))
        (erase-buffer)
-       (insert contents)
+       (insert content-str)
        (setq result (progn ,@body))
        (basic-save-buffer)
        (unless buffer-exists
@@ -537,595 +524,654 @@ existed before)."
        (switch-to-buffer current-buffer)
        result)))
 
-(defun org-static-blog-get-date (post-filename)
-  "Extract the `#+date:` from POST-FILENAME as date-time."
-  (let ((case-fold-search t))
+(defun org-static-blog--parse-post-metadata (post-filename)
+  "Parse and return a plist of metadata from POST-FILENAME in a single pass.
+Keys: `:date', `:title', `:description', `:image', `:tags'."
+  (let ((case-fold-search t)
+        date title description image tags)
     (with-temp-buffer
       (insert-file-contents post-filename)
       (goto-char (point-min))
-      (if (search-forward-regexp "^\\#\\+date:[ ]*[[<]?\\([^]>]+\\)[]>]?$" nil t)
-	  (date-to-time (match-string 1))
-	(time-since 0)))))
+      (while (re-search-forward
+              "^#\\+\\(date\\|title\\|description\\|image\\|filetags\\):[ \t]*\\(.+\\)$"
+              nil t)
+        (let ((key (downcase (match-string 1)))
+              (val (string-trim (match-string 2))))
+          (pcase key
+            ("date"
+             (when (string-match "\\`[[<]?\\([^]>]+\\)[]>]?\\'" val)
+               (setq date (date-to-time (match-string 1 val)))))
+            ("title"
+             (unless (string-empty-p val)
+               (setq title val)))
+            ("description"
+             (unless (string-empty-p val)
+               (setq description val)))
+            ("image"
+             (unless (string-empty-p val)
+               (setq image val)))
+            ("filetags"
+             (setq tags (if (string-match "\\`:\\(.*\\):\\'" val)
+                            (split-string (match-string 1 val) ":" t)
+                          (split-string val nil t))))))))
+    (unless title
+      (display-warning
+       'org-static-blog
+       (format "%s file does not have a title, using %s as the title"
+               post-filename post-filename))
+      (setq title post-filename))
+    (list :date (or date (time-since 0))
+          :title title
+          :description description
+          :image image
+          :tags tags)))
+
+(defun org-static-blog-get-date (post-filename)
+  "Extract the `#+date:' from POST-FILENAME as date-time."
+  (plist-get (org-static-blog--parse-post-metadata post-filename) :date))
 
 (defun org-static-blog-get-title (post-filename)
-  "Extract the `#+title:` from POST-FILENAME."
-  (let ((case-fold-search t))
-    (with-temp-buffer
-      (insert-file-contents post-filename)
-      (goto-char (point-min))
-      (if (search-forward-regexp "^\\#\\+title:[ ]*\\(.+\\)$" nil t)
-          (match-string 1)
-        (warn "%s file does not have a title, using %s as the title" post-filename post-filename)
-        post-filename))))
+  "Extract the `#+title:' from POST-FILENAME."
+  (plist-get (org-static-blog--parse-post-metadata post-filename) :title))
 
 (defun org-static-blog-get-description (post-filename)
-  "Extract the `#+description:` from POST-FILENAME."
-  (let ((case-fold-search t))
-    (with-temp-buffer
-      (insert-file-contents post-filename)
-      (goto-char (point-min))
-      (when (search-forward-regexp "^\\#\\+description:[ ]*\\(.+\\)$" nil t)
-        (let ((description (string-trim (match-string 1))))
-          (unless (zerop (length description))
-            description))))))
+  "Extract the `#+description:' from POST-FILENAME."
+  (plist-get (org-static-blog--parse-post-metadata post-filename) :description))
 
 (defun org-static-blog-get-image (post-filename)
-  "Extract the `#+image:` from POST-FILENAME."
-  (let ((case-fold-search t))
-    (with-temp-buffer
-      (insert-file-contents post-filename)
-      (goto-char (point-min))
-      (when (search-forward-regexp "^\\#\\+image:[ ]*\\(.+\\)$" nil t)
-        (let ((image (string-trim (match-string 1))))
-          (unless (zerop (length image))
-            image))))))
+  "Extract the `#+image:' from POST-FILENAME."
+  (plist-get (org-static-blog--parse-post-metadata post-filename) :image))
 
 (defun org-static-blog-get-tags (post-filename)
-  "Extract the `#+filetags:` from POST-FILENAME as list of strings."
-  (let ((case-fold-search t))
-    (with-temp-buffer
-      (insert-file-contents post-filename)
-      (goto-char (point-min))
-      (if (search-forward-regexp "^\\#\\+filetags:[ ]*:\\(.*\\):$" nil t)
-          (split-string (match-string 1) ":")
-	(if (search-forward-regexp "^\\#\\+filetags:[ ]*\\(.+\\)$" nil t)
-            (split-string (match-string 1))
-	  )))))
+  "Extract the `#+filetags:' from POST-FILENAME as list of strings."
+  (plist-get (org-static-blog--parse-post-metadata post-filename) :tags))
 
 (defun org-static-blog-get-tag-tree ()
   "Return an association list of tags to filenames.
-e.g. `(('foo' 'file1.org' 'file2.org') ('bar' 'file2.org'))`"
-  (let ((tag-tree '()))
+For example, `((\"foo\" \"file1.org\" \"file2.org\") (\"bar\" \"file2.org\"))'."
+  (let ((tag-tree nil))
     (dolist (post-filename (org-static-blog-get-post-filenames))
       (let ((tags (org-static-blog-get-tags post-filename)))
-        (dolist (tag (remove org-static-blog-rss-excluded-tag tags))
-          (if (assoc-string tag tag-tree t)
-              (push post-filename (cdr (assoc-string tag tag-tree t)))
+        (dolist (tag (remove org-static-blog-atom-excluded-tag tags))
+          (if-let* ((existing (assoc-string tag tag-tree t)))
+              (push post-filename (cdr existing))
             (push (cons tag (list post-filename)) tag-tree)))))
     tag-tree))
 
 (defun org-static-blog--preview-region ()
   "Find the start and end of the preview in the current buffer."
   (goto-char (point-min))
-  (if org-static-blog-preview-end
-      (when (or (search-forward (or org-static-blog-preview-start "<p>") nil t)
-                (search-forward "<p>" nil t))
-        (let ((start (match-beginning 0)))
-          (or (search-forward org-static-blog-preview-end nil t)
-              (search-forward "</p>" nil t))
-          (buffer-substring-no-properties start (point))))
-    (when (search-forward (or org-static-blog-preview-start "<p>") nil t)
-      (let ((start (match-beginning 0)))
-        (search-forward "</p>")
-        (buffer-substring-no-properties start (point))))))
+  (when (and (search-forward "<article>" nil t)
+             (search-forward "</header>\n" nil t))
+    (let ((body-start (point))
+          (body-end (save-excursion
+                      (if (re-search-forward "<footer>\\|</article>" nil t)
+                          (match-beginning 0)
+                        (point-max)))))
+      (goto-char body-start)
+      (if org-static-blog-preview-end
+          (when (or (search-forward (or org-static-blog-preview-start "<p>") body-end t)
+                    (search-forward "<p>" body-end t))
+            (let ((start (match-beginning 0)))
+              (or (search-forward org-static-blog-preview-end body-end t)
+                  (search-forward "</p>" body-end t))
+              (buffer-substring-no-properties start (point))))
+        (when (search-forward (or org-static-blog-preview-start "<p>") body-end t)
+          (let ((start (match-beginning 0)))
+            (when (search-forward "</p>" body-end t)
+              (buffer-substring-no-properties start (point)))))))))
 
 (defun org-static-blog-get-preview (post-filename)
-  "Get title, date, tags from POST-FILENAME and get the first paragraph from the rendered HTML.
-If the HTML body contains multiple paragraphs, include only the first paragraph,
-and display an ellipsis.
-Preamble and Postamble are excluded, too."
+  "Get title, date, tags, and preview snippet from POST-FILENAME as an <article>."
   (with-temp-buffer
     (insert-file-contents (org-static-blog-matching-publish-filename post-filename))
-    (let ((post-title (org-static-blog-get-title post-filename))
-          (post-date (org-static-blog-get-date post-filename))
-          (post-taglist (org-static-blog-post-taglist post-filename))
-          (post-ellipsis "")
-          (preview-region (org-static-blog--preview-region)))
-      (when (and preview-region (search-forward "<p>" nil t))
-        (setq post-ellipsis
-              (concat (when org-static-blog-preview-link-p
-                        (format "<a href=\"%s\">"
-                                (org-static-blog-get-post-url post-filename)))
-                      org-static-blog-preview-ellipsis
-                      (when org-static-blog-preview-link-p "</a>\n"))))
-      ;; Put the substrings together.
-      (let ((title-link
-             (format "<h2 class=\"post-title\"><a href=\"%s\">%s</a></h2>"
-                     (org-static-blog-get-post-url post-filename) post-title))
-            (date-link
-             (format-time-string (concat "<div class=\"post-date\">"
-                                         (org-static-blog-gettext 'date-format)
-                                         "</div>")
-                                 post-date)))
-        (concat
-         (if org-static-blog-preview-date-first-p
-             (concat date-link title-link)
-           (concat title-link date-link))
-         preview-region
-         post-ellipsis
-         (format "<div class=\"taglist\">%s</div>" post-taglist))))))
-
+    (let* ((meta (org-static-blog--parse-post-metadata post-filename))
+           (post-title (plist-get meta :title))
+           (post-date (plist-get meta :date))
+           (post-url (org-static-blog--escape-attr (org-static-blog-get-post-url post-filename)))
+           (preview-region (org-static-blog--preview-region))
+           (post-ellipsis
+            (if (and preview-region (search-forward "<p>" nil t))
+                (concat (when org-static-blog-preview-link-p
+                          (format "<a href=\"%s\">" post-url))
+                        org-static-blog-preview-ellipsis
+                        (when org-static-blog-preview-link-p "</a>\n"))
+              ""))
+           (title-link
+            (format "<h1 class=\"post-title preview-title\"><a href=\"%s\">%s</a></h1>"
+                    post-url post-title))
+           (taglist-html
+            (format "<div class=\"taglist\">%s</div>\n"
+                    (org-static-blog-post-preamble-taglist post-filename meta)))
+           (headline-block
+            (concat "<div class=\"headline\">" title-link taglist-html "</div>"))
+           (date-link
+            (format-time-string (concat "<div class=\"post-date\">"
+                                        (org-static-blog-gettext 'date-format)
+                                        "</div>\n")
+                                post-date)))
+      (concat
+       "<article>\n<header>\n"
+       (if org-static-blog-preview-date-first-p
+           (concat date-link headline-block "\n")
+         (concat headline-block date-link))
+       "</header>\n"
+       preview-region
+       post-ellipsis
+       "</article>\n"))))
 
 (defun org-static-blog-get-post-content (post-filename &optional exclude-title)
-  "Get the rendered HTML body without headers from POST-FILENAME.
-Preamble and Postamble are excluded, too."
-  ;; NB! The following code assumes the post is using default template.
-  ;; See: org-static-blog-publish-file
+  "Get the rendered HTML <article> (or inner body) from POST-FILENAME.
+If EXCLUDE-TITLE is non-nil, return only the inner body without the
+outer <article> wrapper, post headline, tags, or comments.
+Page <header> and <footer> are excluded."
   (let ((publish-filename (org-static-blog-matching-publish-filename post-filename)))
     (with-temp-buffer
       (insert-file-contents publish-filename)
-      (buffer-substring-no-properties
-       (progn
-         (goto-char (point-min))
-         (if exclude-title
-             (progn (search-forward "<h1 class=\"post-title\">")
-                    (search-forward "</h1>"))
-           (search-forward "<div id=\"content\">"))
-         (point))
-       (progn
-         (goto-char (point-max))
-         ;; Search backward for the post content (by org-static-blog-render-post-content).
-         ;; See: org-static-blog-template
-         (search-backward "<div id=\"postamble\" class=\"status\">")
-         (search-backward "</div>")
-         ;; If comments section exists, it is then one div backward.
-         ;; See: org-static-blog-post-postamble
-         (search-backward "<div id=\"comments\">" nil t)
-         (point))))))
+      (if exclude-title
+          (buffer-substring-no-properties
+           (progn
+             (goto-char (point-min))
+             (search-forward "<article>")
+             (search-forward "</header>\n")
+             (point))
+           (progn
+             (goto-char (point-max))
+             (search-backward "</article>")
+             (search-backward "<footer>\n")
+             (goto-char (match-beginning 0))
+             (point)))
+        (let ((start (progn
+                       (goto-char (point-min))
+                       (search-forward "<article>")
+                       (match-beginning 0)))
+              (body-end (progn
+                          (goto-char (point-max))
+                          (search-backward "</article>")
+                          (search-backward "<footer>\n")
+                          (match-beginning 0))))
+          (concat (buffer-substring-no-properties start body-end)
+                  "</article>\n"))))))
 
 (defun org-static-blog-get-absolute-url (relative-url)
-  "Returns absolute URL based on the RELATIVE-URL passed to the function.
-
-For example, when `org-static-blog-publish-url` is set to 'https://example.com/'
-and `relative-url` is passed as 'archive.html' then the function
-will return 'https://example.com/archive.html'."
-  (concat-to-dir org-static-blog-publish-url relative-url))
+  "Return absolute URL based on RELATIVE-URL."
+  (org-static-blog--concat-to-dir org-static-blog-publish-url relative-url))
 
 (defun org-static-blog-get-post-url (post-filename)
-  "Returns absolute URL to the published POST-FILENAME.
-
-This function concatenates publish URL and generated custom filepath to the
-published HTML version of the post."
+  "Return absolute URL to the published POST-FILENAME."
   (org-static-blog-get-absolute-url
-          (org-static-blog-get-post-public-path post-filename)))
+   (org-static-blog-get-post-public-path post-filename)))
 
 (defun org-static-blog-get-post-public-path (post-filename)
-  "Returns post filepath in public directory.
-  This function retrieves relative path to the post file in posts
-  or drafts directories to published HTML version of the post."
+  "Return post filepath in public directory for POST-FILENAME."
   (let* ((true-post-filename (file-truename post-filename))
          (true-posts-directory (file-truename org-static-blog-posts-directory))
          (root-dir (if (string-prefix-p true-posts-directory true-post-filename)
                        true-posts-directory
                      (file-truename org-static-blog-drafts-directory))))
-    (concat (file-name-sans-extension (file-relative-name true-post-filename root-dir)) ".html")))
+    (file-name-with-extension
+     (file-relative-name true-post-filename root-dir)
+     "html")))
 
 (defun org-static-blog-get-relative-path (post-filename)
-  "Removes absolute directory path from POST-FILENAME and changes file extention
-from `.org` to `.html`. Returns filepath to HTML file relative to posts or drafts directories.
-
-Works with both posts and drafts directories.
-
-For example, when `org-static-blog-posts-directory` is set to '~/blog/posts'
-and `post-filename` is passed as '~/blog/posts/my-life-update.org' then the function
-will return 'my-life-update.html'."
-  (concat (file-name-sans-extension (file-relative-name post-filename org-static-blog-posts-directory))
-	  ".html"))
+  "Return filepath of POST-FILENAME as HTML relative to posts directory."
+  (file-name-with-extension
+   (file-relative-name post-filename org-static-blog-posts-directory)
+   "html"))
 
 ;;;###autoload
 (defun org-static-blog-publish-file (post-filename)
   "Publish a single POST-FILENAME.
-The index, archive, tags, and RSS feed are not updated."
+The index, archive, tags, and Atom feed are not updated."
   (interactive "f")
-  (org-static-blog-with-find-file
-   (org-static-blog-matching-publish-filename post-filename)
-   (org-static-blog-template
-    (org-static-blog-get-title post-filename)
-    (concat
-     (org-static-blog-post-preamble post-filename)
-     (org-static-blog-render-post-content post-filename)
-     (org-static-blog-post-postamble post-filename))
-    (org-static-blog-get-description post-filename)
-    (org-static-blog-get-image post-filename)
-    (org-static-blog-get-post-url post-filename))))
-
+  (let ((meta (org-static-blog--parse-post-metadata post-filename)))
+    (org-static-blog-with-find-file
+        (org-static-blog-matching-publish-filename post-filename)
+        (org-static-blog-template
+         (plist-get meta :title)
+         (concat
+          "<article>\n"
+          (org-static-blog-post-preamble post-filename meta)
+          (org-static-blog-render-post-content post-filename)
+          (org-static-blog-post-postamble post-filename meta)
+          "</article>\n")
+         (plist-get meta :description)
+         (plist-get meta :image)
+         (org-static-blog-get-post-url post-filename)))))
 
 (defun org-static-blog-render-post-content (post-filename)
-  "Render blog content as bare HTML without header."
+  "Render blog content of POST-FILENAME as bare HTML without header."
   (let ((org-html-doctype "html5")
-        (org-html-html5-fancy t))
-    (save-excursion
-      (let ((current-buffer (current-buffer))
-            (buffer-exists (org-static-blog-file-buffer post-filename))
-            (result nil))
-        (with-temp-buffer
-          (if buffer-exists
-              (insert-buffer-substring buffer-exists)
-            (insert-file-contents post-filename))
-          (org-mode)
-          (goto-char (point-min))
-          (org-map-entries
-           (lambda ()
-             (setq org-map-continue-from (point))
-             (org-cut-subtree))
-           org-static-blog-no-post-tag)
-          (setq result
-                (org-export-as 'org-static-blog-post-bare nil nil nil nil))
-          (switch-to-buffer current-buffer)
-          result)))))
+        (org-html-html5-fancy t)
+        (buffer-exists (org-static-blog-file-buffer post-filename)))
+    (with-temp-buffer
+      (if buffer-exists
+          (insert-buffer-substring buffer-exists)
+        (insert-file-contents post-filename))
+      (org-mode)
+      (goto-char (point-min))
+      (org-map-entries
+       (lambda ()
+         (setq org-map-continue-from (point))
+         (org-cut-subtree))
+       org-static-blog-no-post-tag)
+      (org-export-as 'org-static-blog-post-bare nil nil nil nil))))
+
+(defun org-static-blog--linkify-heading-tags (heading-html)
+  "Convert Org heading tag <span> elements in HEADING-HTML into links to tag pages."
+  (if (string-match "\\(<span class=\"tag\">\\)\\(.*\\)\\(</span></h[1-6]>\\)" heading-html)
+      (let* ((prefix (substring heading-html 0 (match-end 1)))
+             (tags-inner (match-string 2 heading-html))
+             (suffix (substring heading-html (match-beginning 3)))
+             (linked-tags
+              (replace-regexp-in-string
+               "<span class=\"[^\"]+\">\\([^<]+\\)</span>"
+               (lambda (tag-match)
+                 (let ((tag-text (match-string 1 tag-match)))
+                   (format "<a href=\"%s\">%s</a>"
+                           (org-static-blog--escape-attr
+                            (org-static-blog-get-absolute-url
+                             (concat "tag-" (downcase tag-text) ".html")))
+                           tag-text)))
+               tags-inner t t)))
+        (concat prefix linked-tags suffix))
+    heading-html))
+
+(defun org-static-blog--collapsible-headline (headline contents info)
+  "Transcode HEADLINE with CONTENTS and INFO into a collapsible <details> element."
+  (let ((html (org-html-headline headline (or contents "") info)))
+    (if (and (stringp html)
+             (string-match
+              "\\`<div id=\"\\([^\"]+\\)\" class=\"outline-\\([234]\\)\">[\n\r ]*\\(<h\\2[^>]*>\\(?:.\\|\n\\)*?</h\\2>\\)[\n\r ]*\\(\\(?:.\\|\n\\)*\\)</div>[\n\r ]*\\'"
+              html))
+        (let ((id (match-string 1 html))
+              (level (match-string 2 html))
+              (heading (match-string 3 html))
+              (body (match-string 4 html)))
+          (format "<details id=\"%s\" class=\"outline-%s\">\n<summary>%s</summary>\n%s</details>\n"
+                  id
+                  level
+                  (org-static-blog--linkify-heading-tags heading)
+                  body))
+      html)))
 
 (org-export-define-derived-backend 'org-static-blog-post-bare 'html
-  :translate-alist '((template . (lambda (contents info) contents))))
+  :translate-alist '((template . (lambda (contents _info) contents))
+                     (headline . org-static-blog--collapsible-headline)))
+
+(defun org-static-blog--sort-posts-by-date (post-filenames &optional ascending)
+  "Sort POST-FILENAMES by date using Schwartzian transform.
+Sort in ascending order when ASCENDING is non-nil, otherwise descending."
+  (let ((decorated (mapcar (lambda (f) (cons (org-static-blog-get-date f) f))
+                           post-filenames)))
+    (mapcar #'cdr
+            (sort decorated
+                  (if ascending
+                      (lambda (x y) (time-less-p (car x) (car y)))
+                    (lambda (x y) (time-less-p (car y) (car x))))))))
 
 (defun org-static-blog-assemble-index ()
   "Assemble the blog index page.
-The index page contains the last `org-static-blog-index-length`
+The index page contains the last `org-static-blog-index-length'
 posts as full text posts."
-  (let ((post-filenames (org-static-blog-get-post-filenames)))
-    ;; reverse-sort, so that the later `last` will grab the newest posts
-    (setq post-filenames (sort post-filenames (lambda (x y) (time-less-p (org-static-blog-get-date x)
-                                                                         (org-static-blog-get-date y)))))
+  (let ((post-filenames (org-static-blog--sort-posts-by-date
+                         (org-static-blog-get-post-filenames) t)))
     (org-static-blog-assemble-multipost-page
-     (concat-to-dir org-static-blog-publish-directory org-static-blog-index-file)
+     (file-name-concat org-static-blog-publish-directory org-static-blog-index-file)
      (last post-filenames org-static-blog-index-length)
      org-static-blog-index-front-matter)))
 
 (defun org-static-blog-assemble-multipost-page (pub-filename post-filenames &optional front-matter)
-  "Assemble a page that contains multiple posts one after another.
-Posts are sorted in descending time."
-  (setq post-filenames (sort post-filenames (lambda (x y) (time-less-p (org-static-blog-get-date y)
-                                                                  (org-static-blog-get-date x)))))
-  (org-static-blog-with-find-file
-   pub-filename
-   (org-static-blog-template
-    org-static-blog-publish-title
-   (concat
-    (when front-matter front-matter)
-    (apply 'concat (mapcar
-                    (if org-static-blog-use-preview
-                        'org-static-blog-get-preview
-                      'org-static-blog-get-post-content) post-filenames))
-    "<div id=\"archive\">\n"
-    "<a href=\"" (org-static-blog-get-absolute-url org-static-blog-archive-file) "\">" (org-static-blog-gettext 'other-posts) "</a>\n"
-    "</div>\n"))))
+  "Assemble a page PUB-FILENAME containing POST-FILENAMES.
+Optional FRONT-MATTER is prepended to the page content."
+  (let ((sorted-posts (org-static-blog--sort-posts-by-date post-filenames nil))
+        (archive-url (org-static-blog--escape-attr
+                      (org-static-blog-get-absolute-url org-static-blog-archive-file))))
+    (org-static-blog-with-find-file
+        pub-filename
+        (org-static-blog-template
+         org-static-blog-publish-title
+         (concat
+          (or front-matter "")
+          (mapconcat
+           (if org-static-blog-use-preview
+               #'org-static-blog-get-preview
+             #'org-static-blog-get-post-content)
+           sorted-posts "")
+          (format "<div id=\"archive\">\n<a href=\"%s\">%s</a>\n</div>\n"
+                  archive-url
+                  (org-static-blog-gettext 'other-posts)))))))
 
+(defun org-static-blog-post-preamble (post-filename &optional meta)
+  "Return the formatted date and headline of POST-FILENAME.
+If META is non-nil, reuse the pre-parsed metadata plist."
+  (let* ((meta (or meta (org-static-blog--parse-post-metadata post-filename)))
+         (post-url (org-static-blog--escape-attr (org-static-blog-get-post-url post-filename)))
+         (title (plist-get meta :title))
+         (date (plist-get meta :date)))
+    (concat
+     "<header>\n"
+     org-static-blog-post-preamble-text
+     "<div class=\"headline\">"
+     (format "<h1 class=\"post-title\"><a href=\"%s\">%s</a></h1>" post-url title)
+     (format "<div class=\"taglist\">%s</div>\n"
+             (org-static-blog-post-preamble-taglist post-filename meta))
+     "</div>"
+     (format "<div class=\"post-date\">%s</div>\n"
+             (format-time-string (org-static-blog-gettext 'date-format) date))
+     "</header>\n")))
 
+(defun org-static-blog--filter-visible-tags (tags)
+  "Filter out excluded and no-comments tags from TAGS."
+  (remove org-static-blog-no-comments-tag
+          (remove org-static-blog-atom-excluded-tag tags)))
 
-(defun org-static-blog-post-preamble (post-filename)
-  "Returns the formatted date and headline of the post.
-This function is called for every post and prepended to the post body.
-Modify this function if you want to change a posts headline."
-  (concat
-   org-static-blog-post-preamble-text
-   "<div class=\"post-date\">" (format-time-string (org-static-blog-gettext 'date-format)
-						   (org-static-blog-get-date post-filename))
-   "</div>"
-   "<h1 class=\"post-title\">"
-   "<a href=\"" (org-static-blog-get-post-url post-filename) "\">" (org-static-blog-get-title post-filename) "</a>"
-   "</h1>\n"))
+(defun org-static-blog-post-preamble-taglist (post-filename &optional meta)
+  "Return the colon-delimited tag list of POST-FILENAME for the post preamble.
+If META is non-nil, reuse the pre-parsed metadata plist."
+  (let* ((meta (or meta (org-static-blog--parse-post-metadata post-filename)))
+         (tags (org-static-blog--filter-visible-tags (plist-get meta :tags))))
+    (if org-static-blog-enable-tags
+        (concat
+         (mapconcat
+          (lambda (tag)
+            (format ":<a href=\"%s\">%s</a>"
+                    (org-static-blog--escape-attr
+                     (org-static-blog-get-absolute-url
+                      (concat "tag-" (downcase tag) ".html")))
+                    tag))
+          tags "")
+         ":")
+      ":")))
 
+(defun org-static-blog-post-taglist (post-filename &optional meta)
+  "Return the tag list of POST-FILENAME for the post postamble.
+If META is non-nil, reuse the pre-parsed metadata plist."
+  (let* ((meta (or meta (org-static-blog--parse-post-metadata post-filename)))
+         (tags (org-static-blog--filter-visible-tags (plist-get meta :tags))))
+    (if (and tags org-static-blog-enable-tags)
+        (concat
+         (format "<a href=\"%s\">%s:</a> "
+                 (org-static-blog--escape-attr
+                  (org-static-blog-get-absolute-url org-static-blog-tags-file))
+                 (org-static-blog-gettext 'tags))
+         (mapconcat
+          (lambda (tag)
+            (format "<a href=\"%s\">%s</a> "
+                    (org-static-blog--escape-attr
+                     (org-static-blog-get-absolute-url
+                      (concat "tag-" (downcase tag) ".html")))
+                    tag))
+          tags ""))
+      "")))
 
-(defun org-static-blog-post-taglist (post-filename)
-  "Returns the tag list of the post.
-This part will be attached at the end of the post, after
-the taglist, in a <div id=\"taglist\">...</div> block."
-  (let ((tags (remove org-static-blog-no-comments-tag
-                      (remove org-static-blog-rss-excluded-tag
-                              (org-static-blog-get-tags post-filename)))))
-    (when (and tags org-static-blog-enable-tags)
-      (concat
-       "<a href=\"" (org-static-blog-get-absolute-url org-static-blog-tags-file)
-       "\"><span class=\"tag-label\">" (org-static-blog-gettext 'tags)
-       "</span></a><span class=\"tag-separator\">: </span>"
-       "<span class=\"taglist__tags\">"
-       (let ((tag-htmls '()))
-         (dotimes (i (length tags))
-           (let ((tag (nth i tags)))
-             (push (concat "<a href=\""
-                           (org-static-blog-get-absolute-url (concat "tag-" (downcase tag) ".html"))
-                           "\" class=\"tag\" data-tag=\"" (downcase tag)
-                           "\" data-index=\"" (number-to-string i) "\">" tag "</a> ")
-                   tag-htmls)))
-         (apply #'concat (nreverse tag-htmls)))
-       "</span>"))))
+(defun org-static-blog-post-postamble (post-filename &optional meta)
+  "Return the tag list and comment box at the end of POST-FILENAME.
+If META is non-nil, reuse the pre-parsed metadata plist."
+  (let* ((meta (or meta (org-static-blog--parse-post-metadata post-filename)))
+         (tags (plist-get meta :tags)))
+    (concat "<footer>\n"
+            "<div class=\"post-taglist\">"
+            (org-static-blog-post-taglist post-filename meta)
+            "</div>\n"
+            (if (or (string-empty-p org-static-blog-post-comments)
+                    (member org-static-blog-no-comments-tag tags))
+                ""
+              (concat "<div id=\"comments\">"
+                      org-static-blog-post-comments
+                      "</div>\n"))
+            org-static-blog-post-postamble-text
+            "</footer>\n")))
 
-(defun org-static-blog-post-postamble (post-filename)
-  "Returns the tag list and comment box at the end of a post.
-This function is called for every post and the returned string is
-appended to the post body, and includes the tag list generated by
-followed by the HTML code for comments."
-  (concat "<div class=\"taglist\">"
-          (org-static-blog-post-taglist post-filename)
-          "</div>"
-          (if (or (string= org-static-blog-post-comments "")
-                  (member org-static-blog-no-comments-tag (org-static-blog-get-tags post-filename)))
-              ""
-            (concat "\n<div id=\"comments\">"
-                    org-static-blog-post-comments
-                    "</div>"))
-          org-static-blog-post-postamble-text))
-
-
-(defun org-static-blog--prune-items (items)
-  "Limit, if needed, the items to be included in an RSS feed."
-  (if (and org-static-blog-rss-max-entries (> org-static-blog-rss-max-entries 0))
-      (let ((excess (- (length items) org-static-blog-rss-max-entries)))
+(defun org-static-blog--prune-atom-items (items)
+  "Limit ITEMS to `org-static-blog-atom-max-entries' if configured."
+  (if (and org-static-blog-atom-max-entries (> org-static-blog-atom-max-entries 0))
+      (let ((excess (- (length items) org-static-blog-atom-max-entries)))
         (if (> excess 0) (butlast items excess) items))
     items))
 
-(defun org-static-blog--rss-filename (&optional tag)
-  "Full path to the RSS file for the given TAG."
-  (concat-to-dir org-static-blog-publish-directory
-                 (concat tag (when tag "-") org-static-blog-rss-file)))
+(defun org-static-blog--atom-filename (&optional tag)
+  "Return full path to the Atom file for the given TAG."
+  (file-name-concat
+   org-static-blog-publish-directory
+   (concat tag (when tag "-") "atom.xml")))
 
-(defun org-static-blog--write-rss (items &optional tag)
-  "Generates an RSS file for the given TAG, or for all tags is TAG is nil."
-  (let ((title (format "%s%s"
-                       org-static-blog-publish-title
-                       (if tag (concat " - " tag) "")))
-        (url (format "%s%s"
-                     org-static-blog-publish-url
-                     (if tag (concat "/tag-" (downcase tag) ".html") "")))
-        (items (sort items (lambda (x y) (time-less-p (car y) (car x))))))
+(defun org-static-blog--format-atom-date (time)
+  "Format TIME as an RFC 3339 UTC timestamp required by Atom 1.0."
+  (format-time-string "%Y-%m-%dT%H:%M:%SZ" time t))
+
+(defun org-static-blog--write-atom (items &optional tag)
+  "Generate an Atom feed file for ITEMS and optional TAG."
+  (let* ((title (format "%s%s"
+                        org-static-blog-publish-title
+                        (if tag (concat " - " tag) "")))
+         (author-name (if (and org-static-blog-atom-author
+                               (not (string-empty-p org-static-blog-atom-author)))
+                          org-static-blog-atom-author
+                        org-static-blog-publish-title))
+         (logo-rel (or (and org-static-blog-atom-logo
+                            (not (string-empty-p org-static-blog-atom-logo))
+                            org-static-blog-atom-logo)
+                       (and (not (string-empty-p org-static-blog-image))
+                            org-static-blog-image)))
+         (logo-url (and logo-rel (org-static-blog-get-absolute-url logo-rel)))
+         (icon-url (and org-static-blog-atom-icon
+                        (not (string-empty-p org-static-blog-atom-icon))
+                        (org-static-blog-get-absolute-url org-static-blog-atom-icon)))
+         (site-url (format "%s%s"
+                           org-static-blog-publish-url
+                           (if tag (concat "/tag-" (downcase tag) ".html") "")))
+         (feed-url (org-static-blog-get-absolute-url
+                    (concat tag (when tag "-") "atom.xml")))
+         (sorted-items (sort (copy-sequence items)
+                             (lambda (x y) (time-less-p (car y) (car x)))))
+         (pruned-items (org-static-blog--prune-atom-items sorted-items))
+         (latest-time (if pruned-items (caar pruned-items) (current-time))))
     (org-static-blog-with-find-file
-     (org-static-blog--rss-filename tag)
-     (concat "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-	     "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n"
-	     "<channel>\n"
-	     "<title><![CDATA[" title "]]></title>\n"
-	     "<description><![CDATA[" title "]]></description>\n"
-	     "<link>" url "</link>\n"
-	     "<atom:link href=\"" (org-static-blog-get-absolute-url (file-name-nondirectory (org-static-blog--rss-filename tag))) "\" rel=\"self\" type=\"application/rss+xml\" />\n"
-	     "<lastBuildDate>" (let ((system-time-locale "C")) ; force dates to render as per RSS spec
-				 (format-time-string "%a, %d %b %Y %H:%M:%S %z" (current-time)))
-             "</lastBuildDate>\n"
-             org-static-blog-rss-extra
-	     (apply 'concat (mapcar 'cdr (org-static-blog--prune-items items)))
-	     "</channel>\n"
-	     "</rss>\n"))))
+        (org-static-blog--atom-filename tag)
+        (concat "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                "<feed xmlns=\"http://www.w3.org/2005/Atom\">\n"
+                "  <title><![CDATA[" title "]]></title>\n"
+                "  <id>" (org-static-blog--escape-attr feed-url) "</id>\n"
+                "  <author>\n"
+                "    <name><![CDATA[" author-name "]]></name>\n"
+                "  </author>\n"
+                "  <link rel=\"license\" type=\"text/html\" href=\"https://creativecommons.org/licenses/by/4.0/\"/>\n"
+                "  <rights type=\"text\">This work is licensed under a Creative Commons Attribution 4.0 International License.</rights>\n"
+                (when logo-url
+                  (format "  <logo>%s</logo>\n"
+                          (org-static-blog--escape-attr logo-url)))
+                (when icon-url
+                  (format "  <icon>%s</icon>\n"
+                          (org-static-blog--escape-attr icon-url)))
+                "  <link rel=\"self\" type=\"application/atom+xml\" href=\""
+                (org-static-blog--escape-attr feed-url) "\"/>\n"
+                "  <link rel=\"alternate\" type=\"text/html\" href=\""
+                (org-static-blog--escape-attr site-url) "\"/>\n"
+                "  <updated>" (org-static-blog--format-atom-date latest-time) "</updated>\n"
+                org-static-blog-atom-extra
+                (mapconcat #'cdr pruned-items "")
+                "</feed>\n"))))
 
-(defun org-static-blog-assemble-rss ()
-  "Assemble the blog RSS feed.
-The RSS-feed is an XML file that contains every blog post in a
-machine-readable format."
-  (let ((system-time-locale "en_US.utf-8") ; force dates to render as per RSS spec
-        (rss-items nil)
-        (rss-tag-items nil))
+(defun org-static-blog-assemble-atom ()
+  "Assemble the blog Atom feed."
+  (let ((atom-items nil)
+        (atom-tag-items nil))
     (dolist (post-filename (org-static-blog-get-post-filenames))
-      (let ((rss-date (org-static-blog-get-date post-filename))
-            (rss-text (org-static-blog-get-rss-item post-filename))
-            (tags (org-static-blog-get-tags post-filename)))
-        (when (or (null org-static-blog-rss-excluded-tag)
-                  (not (member org-static-blog-rss-excluded-tag tags)))
-          (let ((item (cons rss-date rss-text)))
-            (add-to-list 'rss-items item)
-            (when org-static-blog-enable-tag-rss
+      (let* ((meta (org-static-blog--parse-post-metadata post-filename))
+             (atom-date (plist-get meta :date))
+             (tags (plist-get meta :tags)))
+        (when (or (null org-static-blog-atom-excluded-tag)
+                  (not (member org-static-blog-atom-excluded-tag tags)))
+          (let* ((atom-text (org-static-blog-get-atom-item post-filename meta))
+                 (item (cons atom-date atom-text)))
+            (push item atom-items)
+            (when org-static-blog-enable-tag-atom
               (dolist (tag tags)
-                (let ((items (cons item (cdr (assoc tag rss-tag-items)))))
-                  (setf (alist-get tag rss-tag-items nil t 'string=) items))))))))
-    (org-static-blog--write-rss rss-items)
-    (message "%s" rss-tag-items)
-    (dolist (x rss-tag-items) (org-static-blog--write-rss (cdr x) (car x)))))
+                (let ((items (cons item (cdr (assoc-string tag atom-tag-items t)))))
+                  (setf (alist-get tag atom-tag-items nil nil #'string-equal) items))))))))
+    (org-static-blog--write-atom atom-items)
+    (dolist (x atom-tag-items)
+      (org-static-blog--write-atom (cdr x) (car x)))))
 
-(defun org-static-blog-get-rss-item (post-filename)
-  "Assemble RSS item from post-filename.
-The HTML content is taken from the rendered HTML post."
-  (concat
-   "<item>\n"
-   "  <title><![CDATA[" (org-static-blog-get-title post-filename) "]]></title>\n"
-   "  <description><![CDATA["
-   (org-static-blog-get-post-content post-filename t) ; exclude headline!
-   "]]></description>\n"
-   (let ((categories ""))
-     (when (and (org-static-blog-get-tags post-filename) org-static-blog-enable-tags)
-       (dolist (tag (org-static-blog-get-tags post-filename))
-         (setq categories (concat categories
-                                  "  <category><![CDATA[" tag "]]></category>\n"))))
-     categories)
-   "  <link>"
-   (url-encode-url (org-static-blog-get-post-url post-filename))
-   "</link>\n"
-   "  <guid>"
-   (url-encode-url (org-static-blog-get-post-url post-filename))
-   "</guid>\n"
-   "  <pubDate>"
-   (let ((system-time-locale "C")) ; force dates to render as per RSS spec
-     (format-time-string "%a, %d %b %Y %H:%M:%S %z" (org-static-blog-get-date post-filename)))
-   "</pubDate>\n"
-   "</item>\n"))
+(defun org-static-blog-get-atom-item (post-filename &optional meta)
+  "Assemble Atom <entry> from POST-FILENAME.
+If META is non-nil, reuse the pre-parsed metadata plist."
+  (let* ((meta (or meta (org-static-blog--parse-post-metadata post-filename)))
+         (title (plist-get meta :title))
+         (date (plist-get meta :date))
+         (description (plist-get meta :description))
+         (image (plist-get meta :image))
+         (tags (plist-get meta :tags))
+         (post-url (org-static-blog-get-post-url post-filename))
+         (encoded-url (url-encode-url post-url))
+         (iso-date (org-static-blog--format-atom-date date))
+         (image-url (and image
+                         (not (string-empty-p image))
+                         (url-encode-url (org-static-blog-get-absolute-url image))))
+         (image-mime (and image-url (org-static-blog--image-mime-type image))))
+    (concat
+     "<entry>\n"
+     "  <title><![CDATA[" title "]]></title>\n"
+     "  <id>" encoded-url "</id>\n"
+     "  <link rel=\"alternate\" type=\"text/html\" href=\"" encoded-url "\"/>\n"
+     (when image-url
+       (if image-mime
+           (format "  <link rel=\"enclosure\" type=\"%s\" href=\"%s\"/>\n"
+                   (org-static-blog--escape-attr image-mime)
+                   (org-static-blog--escape-attr image-url))
+         (format "  <link rel=\"enclosure\" href=\"%s\"/>\n"
+                 (org-static-blog--escape-attr image-url))))
+     "  <published>" iso-date "</published>\n"
+     "  <updated>" iso-date "</updated>\n"
+     (when description
+       (concat "  <summary><![CDATA[" description "]]></summary>\n"))
+     (if (and tags org-static-blog-enable-tags)
+         (mapconcat (lambda (tag)
+                      (format "  <category term=\"%s\"/>\n"
+                              (org-static-blog--escape-attr tag)))
+                    tags "")
+       "")
+     "  <content type=\"html\"><![CDATA[\n"
+     (org-static-blog-get-post-content post-filename t)
+     "  ]]></content>\n"
+     "</entry>\n")))
 
 (defun org-static-blog-assemble-archive ()
-  "Re-render the blog archive page.
-The archive page contains single-line links and dates for every
-blog post, but no post body."
-  (let ((archive-filename (concat-to-dir org-static-blog-publish-directory org-static-blog-archive-file))
-        (archive-entries nil)
-        (post-filenames (org-static-blog-get-post-filenames)))
-    (setq post-filenames (sort post-filenames (lambda (x y) (time-less-p
-                                                        (org-static-blog-get-date y)
-                                                        (org-static-blog-get-date x)))))
+  "Re-render the blog archive page."
+  (let ((archive-filename (file-name-concat
+                           org-static-blog-publish-directory
+                           org-static-blog-archive-file))
+        (post-filenames (org-static-blog--sort-posts-by-date
+                         (org-static-blog-get-post-filenames) nil)))
     (org-static-blog-with-find-file
-     archive-filename
-     (org-static-blog-template
-      org-static-blog-publish-title
-      (concat
-       "<h1 class=\"title\">" (org-static-blog-gettext 'archive) "</h1>\n"
-       (apply 'concat (mapcar 'org-static-blog-get-post-summary post-filenames)))))))
+        archive-filename
+        (org-static-blog-template
+         org-static-blog-publish-title
+         (concat
+          (format "<h1 class=\"title\">%s</h1>\n" (org-static-blog-gettext 'archive))
+          (mapconcat #'org-static-blog-get-post-summary post-filenames ""))))))
 
 (defun org-static-blog-get-post-summary (post-filename)
-  "Assemble post summary for an archive page.
-This function is called for every post on the archive and
-tags-archive page. Modify this function if you want to change an
-archive headline."
-  (concat
-   "<div class=\"post-date\">"
-   (format-time-string (org-static-blog-gettext 'date-format) (org-static-blog-get-date post-filename))
-   "</div>"
-   "<h2 class=\"post-title\">"
-   "<a href=\"" (org-static-blog-get-post-url post-filename) "\">" (org-static-blog-get-title post-filename) "</a>"
-   "</h2>\n"))
+  "Assemble post summary for an archive page for POST-FILENAME."
+  (let* ((meta (org-static-blog--parse-post-metadata post-filename))
+         (date (plist-get meta :date))
+         (title (plist-get meta :title))
+         (post-url (org-static-blog--escape-attr (org-static-blog-get-post-url post-filename))))
+    (concat
+     "<article>\n<header>\n"
+     "<div class=\"post-date\">"
+     (format-time-string (org-static-blog-gettext 'date-format) date)
+     "</div>"
+     "<div class=\"headline\">"
+     (format "<h2 class=\"post-title\"><a href=\"%s\">%s</a></h2>"
+             post-url title)
+     (format "<div class=\"taglist\">%s</div>\n"
+             (org-static-blog-post-preamble-taglist post-filename meta))
+     "</div>\n"
+     "</header>\n</article>\n")))
 
 (defun org-static-blog-assemble-tags ()
   "Render the tag archive and tag pages."
   (org-static-blog-assemble-tags-archive)
   (dolist (tag (org-static-blog-get-tag-tree))
     (org-static-blog-assemble-multipost-page
-     (concat-to-dir org-static-blog-publish-directory
-		    (concat "tag-" (downcase (car tag)) ".html"))
+     (file-name-concat
+      org-static-blog-publish-directory
+      (concat "tag-" (downcase (car tag)) ".html"))
      (cdr tag)
-     (concat "<h1 class=\"title\">" (org-static-blog-gettext 'posts-tagged) " \"" (car tag) "\":</h1>"))))
+     (format "<h1 class=\"title\">%s \"%s\":</h1>"
+             (org-static-blog-gettext 'posts-tagged)
+             (car tag)))))
 
 (defun org-static-blog-assemble-tags-archive-tag (tag)
-  "Assemble single TAG for all filenames."
-  (let ((post-filenames (cdr tag)))
-    (setq post-filenames
-	  (sort post-filenames (lambda (x y) (time-less-p (org-static-blog-get-date x)
-						     (org-static-blog-get-date y)))))
-    (concat "<h1 class=\"tags-title\">" (org-static-blog-gettext 'posts-tagged) " \"" (downcase (car tag)) "\":</h1>\n"
-	    (apply 'concat (mapcar 'org-static-blog-get-post-summary post-filenames)))))
+  "Assemble single TAG entry for all filenames."
+  (let ((post-filenames (org-static-blog--sort-posts-by-date (cdr tag) t)))
+    (concat (format "<h1 class=\"tags-title\">%s \"%s\":</h1>\n"
+                    (org-static-blog-gettext 'posts-tagged)
+                    (downcase (car tag)))
+            (mapconcat #'org-static-blog-get-post-summary post-filenames ""))))
 
 (defun org-static-blog-assemble-tags-archive ()
-  "Assemble the blog tag archive page.
-The archive page contains single-line links and dates for every
-blog post, sorted by tags, but no post body."
-  (let ((tags-archive-filename (concat-to-dir org-static-blog-publish-directory org-static-blog-tags-file))
-        (tag-tree (org-static-blog-get-tag-tree)))
-    (setq tag-tree (sort tag-tree (lambda (x y) (string-greaterp (car y) (car x)))))
+  "Assemble the blog tag archive page."
+  (let ((tags-archive-filename (file-name-concat
+                                org-static-blog-publish-directory
+                                org-static-blog-tags-file))
+        (tag-tree (sort (org-static-blog-get-tag-tree)
+                        (lambda (x y) (string-greaterp (car y) (car x))))))
     (org-static-blog-with-find-file
-     tags-archive-filename
-     (org-static-blog-template
-      org-static-blog-publish-title
-      (concat
-       "<h1 class=\"title\">" (org-static-blog-gettext 'tags) "</h1>\n"
-       (apply 'concat (mapcar 'org-static-blog-assemble-tags-archive-tag tag-tree)))))))
+        tags-archive-filename
+        (org-static-blog-template
+         org-static-blog-publish-title
+         (concat
+          (format "<h1 class=\"title\">%s</h1>\n" (org-static-blog-gettext 'tags))
+          (mapconcat #'org-static-blog-assemble-tags-archive-tag tag-tree ""))))))
 
-(defun org-static-blog--date-to-rfc3339 (date)
-  "Convert an Emacs time value DATE to an RFC 3339 timestamp.
-Returns a string like 2025-01-08T13:58:00+0100."
-  (format-time-string "%Y-%m-%dT%H:%M:%S%z" date))
-
-(defun org-static-blog-get-social-item (post-filename)
-  "Generate an Org Social post entry for POST-FILENAME.
-Returns a string with the post heading, properties and body."
-  (let ((date (org-static-blog-get-date post-filename))
-        (title (org-static-blog-get-title post-filename))
-        (tags (org-static-blog-get-tags post-filename))
-        (description (org-static-blog-get-description post-filename))
-        (url (org-static-blog-get-post-url post-filename)))
-    (concat
-     "** " (org-static-blog--date-to-rfc3339 date) "\n"
-     ":PROPERTIES:\n"
-     (when (and org-static-blog-langcode
-                (not (string-empty-p org-static-blog-langcode)))
-       (concat ":LANG: " org-static-blog-langcode "\n"))
-     (when tags
-       (concat ":TAGS: " (mapconcat #'identity tags " ") "\n"))
-     ":CLIENT: org-static-blog\n"
-     ":END:\n"
-     "\n"
-     (if description
-         (concat description "\n")
-       (concat title "\n"))
-     "\n"
-     "[[" url "][" title "]]\n")))
-
-(defun org-static-blog-assemble-social ()
-  "Assemble the Org Social feed file.
-The social.org file follows the Org Social protocol and contains
-every blog post as a social entry with a preview and link."
-  (let ((social-filename (concat-to-dir org-static-blog-publish-directory
-                                        org-static-blog-social-file))
-        (post-filenames (sort (org-static-blog-get-post-filenames)
-                              (lambda (x y)
-                                (time-less-p (org-static-blog-get-date y)
-                                             (org-static-blog-get-date x))))))
-    (when org-static-blog-social-max-entries
-      (setq post-filenames (seq-take post-filenames
-                                     org-static-blog-social-max-entries)))
-    (org-static-blog-with-find-file
-     social-filename
-     (concat
-      "#+TITLE: " org-static-blog-publish-title "\n"
-      "#+NICK: " org-static-blog-social-nick "\n"
-      (unless (string-empty-p org-static-blog-social-description)
-        (concat "#+DESCRIPTION: " org-static-blog-social-description "\n"))
-      (unless (string-empty-p org-static-blog-social-avatar)
-        (concat "#+AVATAR: " org-static-blog-social-avatar "\n"))
-      "#+LINK: " org-static-blog-publish-url "\n"
-      (when (and org-static-blog-langcode
-                 (not (string-empty-p org-static-blog-langcode)))
-        (concat "#+LANGUAGE: " org-static-blog-langcode "\n"))
-      "\n"
-      "* Posts\n"
-      (apply #'concat (mapcar #'org-static-blog-get-social-item
-                              post-filenames))))))
+(defun org-static-blog--navigate-post (ascending)
+  "Open adjacent post in chronological order.
+If ASCENDING is non-nil, move forward chronologically; otherwise move backward."
+  (let ((posts (org-static-blog--sort-posts-by-date
+                (org-static-blog-get-post-filenames) ascending))
+        (current-name (file-name-nondirectory (buffer-file-name))))
+    (while (and posts
+                (not (string-equal current-name
+                                   (file-name-nondirectory (car posts)))))
+      (setq posts (cdr posts)))
+    (if (cdr posts)
+        (find-file (cadr posts))
+      (message "%s" (org-static-blog-gettext (if ascending 'no-next-post 'no-prev-post))))))
 
 (defun org-static-blog-open-previous-post ()
-  "Opens previous blog post."
+  "Open previous blog post."
   (interactive)
-  (let ((posts (sort (org-static-blog-get-post-filenames)
-                     (lambda (x y)
-                       (time-less-p (org-static-blog-get-date y)
-                                    (org-static-blog-get-date x)))))
-        (current-post (buffer-file-name)))
-    (while (and posts
-                (not (string-equal
-                      (file-name-nondirectory current-post)
-                      (file-name-nondirectory (car posts)))))
-      (setq posts (cdr posts)))
-    (if (> (cl-list-length posts) 1)
-        (find-file (cadr posts))
-      (message (org-static-blog-gettext 'no-prev-post)))))
+  (org-static-blog--navigate-post nil))
 
 (defun org-static-blog-open-next-post ()
-  "Opens next blog post."
+  "Open next blog post."
   (interactive)
-  (let ((posts (sort (org-static-blog-get-post-filenames)
-                     (lambda (x y)
-                       (time-less-p (org-static-blog-get-date x)
-                                    (org-static-blog-get-date y)))))
-        (current-post (buffer-file-name)))
-    (while (and posts
-                (not (string-equal
-                      (file-name-nondirectory current-post)
-                      (file-name-nondirectory (car posts)))))
-      (setq posts (cdr posts)))
-    (if (> (cl-list-length posts) 1)
-        (find-file (cadr posts))
-      (message (org-static-blog-gettext 'no-next-post)))))
+  (org-static-blog--navigate-post t))
 
 (defun org-static-blog-open-matching-publish-file ()
-  "Opens HTML for post."
+  "Open HTML for current post."
   (interactive)
   (find-file (org-static-blog-matching-publish-filename (buffer-file-name))))
 
 ;;;###autoload
 (defun org-static-blog-create-new-post (&optional draft)
-  "Creates a new blog post.
-Prompts for a title and proposes a file name. The file name is
-only a suggestion; You can choose any other file name if you so
-choose."
+  "Create a new blog post (or draft if DRAFT is non-nil).
+Prompts for a title and proposes a file name."
   (interactive)
   (let ((title (read-string (org-static-blog-gettext 'title))))
-    (find-file (concat-to-dir
+    (find-file (file-name-concat
                 (if draft
                     org-static-blog-drafts-directory
                   org-static-blog-posts-directory)
                 (read-string (org-static-blog-gettext 'filename)
-			     (concat (format-time-string "%Y-%m-%d-" (current-time))
-				     (replace-regexp-in-string org-static-blog-suggested-filename-cleaning-regexp
-							       "-" (downcase title))
-				     ".org"))))
+                             (concat (format-time-string "%Y-%m-%d-" (current-time))
+                                     (replace-regexp-in-string
+                                      org-static-blog-suggested-filename-cleaning-regexp
+                                      "-" (downcase title))
+                                     ".org"))))
     (insert "#+title: " title "\n"
             "#+date: " (format-time-string "<%Y-%m-%d %H:%M>") "\n"
             "#+description: \n"
@@ -1133,27 +1179,23 @@ choose."
 
 ;;;###autoload
 (defun org-static-blog-create-new-draft ()
-  "Creates a new blog draft.
-Prompts for a title and proposes a file name. The file name is
-only a suggestion; You can choose any other file name if you so
-choose."
+  "Create a new blog draft."
   (interactive)
-  (org-static-blog-create-new-post 't))
-
+  (org-static-blog-create-new-post t))
 
 ;;;###autoload
 (define-derived-mode org-static-blog-mode org-mode "OSB"
-  "Blogging with org-mode and emacs."
-  (run-mode-hooks)
+  "Blogging with `org-mode' and Emacs."
   :group 'org-static-blog)
 
 ;; Key bindings
-(define-key org-static-blog-mode-map (kbd "C-c C-f") 'org-static-blog-open-next-post)
-(define-key org-static-blog-mode-map (kbd "C-c C-b") 'org-static-blog-open-previous-post)
-(define-key org-static-blog-mode-map (kbd "C-c C-p") 'org-static-blog-open-matching-publish-file)
-(define-key org-static-blog-mode-map (kbd "C-c C-n") 'org-static-blog-create-new-post)
-(define-key org-static-blog-mode-map (kbd "C-c C-d") 'org-static-blog-create-new-draft)
+(defvar-keymap org-static-blog-mode-map
+  :doc "Keymap for `org-static-blog-mode'."
+  "C-c C-f" #'org-static-blog-open-next-post
+  "C-c C-b" #'org-static-blog-open-previous-post
+  "C-c C-p" #'org-static-blog-open-matching-publish-file
+  "C-c C-n" #'org-static-blog-create-new-post
+  "C-c C-d" #'org-static-blog-create-new-draft)
 
 (provide 'org-static-blog)
-
 ;;; org-static-blog.el ends here
